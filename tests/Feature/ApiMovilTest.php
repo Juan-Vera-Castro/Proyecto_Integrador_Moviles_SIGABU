@@ -5,17 +5,21 @@ namespace Tests\Feature;
 use App\Models\Actuacion;
 use App\Models\Caso;
 use App\Models\Facultad;
+use App\Models\JwtRefreshToken;
 use App\Models\PropuestaCita;
 use App\Models\SolicitudAtencion;
 use App\Models\User;
+use App\Services\Jwt\JwtService;
+use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\Concerns\CreaEsquemaSigabu;
 use Tests\TestCase;
 
 /**
- * API de la app móvil del estudiante (routes/api.php): login con token de Sanctum, solo para
- * estudiantes, y acciones de la web respondidas en JSON.
+ * API de la app móvil del estudiante (routes/api.php): autenticación JWT (access_token y
+ * refresh_token), protección de los endpoints en el backend, solo para estudiantes, y acciones
+ * de la web respondidas en JSON.
  */
 class ApiMovilTest extends TestCase
 {
@@ -28,6 +32,7 @@ class ApiMovilTest extends TestCase
         parent::setUp();
 
         Carbon::setTestNow(Carbon::parse('2026-10-06 11:30:00', Actuacion::ZONA_HORARIA));
+        config(['jwt.secret' => str_repeat('clave-de-prueba-', 4), 'jwt.ttl_acceso' => 15]);
         $this->crearEsquemaSigabu();
         $this->estudiante = $this->crearUsuarioConRol('Persona', ['correo_inst' => 'ana@uceva.edu.co', 'nombre_completo' => 'Ana Pérez']);
     }
@@ -39,24 +44,49 @@ class ApiMovilTest extends TestCase
         parent::tearDown();
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function par(?User $usuario = null): array
+    {
+        return app(JwtService::class)->emitirPar($usuario ?? $this->estudiante, 'prueba');
+    }
+
     private function token(?User $usuario = null): string
     {
-        return ($usuario ?? $this->estudiante)->createToken('prueba')->plainTextToken;
+        return $this->par($usuario)['access_token'];
+    }
+
+    private static function decodificarParte(string $parte): array
+    {
+        return json_decode(base64_decode(strtr($parte, '-_', '+/')), true);
     }
 
     /**
      * DADO un estudiante activo,
      * CUANDO inicia sesión con su correo y contraseña,
-     * ENTONCES recibe un token que le da acceso a su inicio.
+     * ENTONCES recibe un JWT de acceso y uno de renovación, y con el de acceso entra a su inicio.
      */
-    public function test_el_estudiante_inicia_sesion_y_usa_el_token(): void
+    public function test_el_estudiante_inicia_sesion_y_recibe_un_jwt(): void
     {
         $respuesta = $this->postJson('/api/movil/login', ['email' => 'ana@uceva.edu.co', 'password' => 'password'])
             ->assertOk()
+            ->assertJsonPath('token_type', 'Bearer')
+            ->assertJsonPath('expires_in', 900)
             ->assertJsonPath('usuario.nombre', 'Ana Pérez')
-            ->assertJsonPath('usuario.rol', 'estudiante');
+            ->assertJsonPath('usuario.rol', 'estudiante')
+            ->assertJsonStructure(['access_token', 'refresh_token', 'refresh_expires_in']);
 
-        $this->withToken($respuesta->json('token'))
+        // Un JWT: tres partes en base64url, cabecera HS256 y sin datos personales en el contenido.
+        $partes = explode('.', $respuesta->json('access_token'));
+        $this->assertCount(3, $partes);
+        $this->assertSame('HS256', self::decodificarParte($partes[0])['alg']);
+        $contenido = self::decodificarParte($partes[1]);
+        $this->assertSame($this->estudiante->id_usuario, $contenido['sub']);
+        $this->assertSame('access', $contenido['typ']);
+        $this->assertArrayNotHasKey('correo', $contenido);
+
+        $this->withToken($respuesta->json('access_token'))
             ->getJson('/api/movil/inicio')
             ->assertOk()
             ->assertJsonPath('usuario.correo', 'ana@uceva.edu.co')
@@ -67,7 +97,8 @@ class ApiMovilTest extends TestCase
     {
         $this->postJson('/api/movil/login', ['email' => 'ana@uceva.edu.co', 'password' => 'mala'])
             ->assertStatus(422)
-            ->assertJsonPath('errors.email.0', 'El correo o la contraseña no son correctos.');
+            ->assertJsonPath('errors.email.0', 'El correo o la contraseña no son correctos.')
+            ->assertJsonMissingPath('access_token');
 
         $this->postJson('/api/movil/login', ['email' => 'nadie@uceva.edu.co', 'password' => 'password'])
             ->assertStatus(422)
@@ -76,7 +107,7 @@ class ApiMovilTest extends TestCase
 
     /**
      * DADO un profesional,
-     * CUANDO intenta entrar a la app o usar la API con un token,
+     * CUANDO intenta entrar a la app o usar la API con un JWT válido,
      * ENTONCES se le niega: la app es solo para estudiantes.
      */
     public function test_solo_entran_estudiantes(): void
@@ -87,17 +118,99 @@ class ApiMovilTest extends TestCase
         $this->withToken($this->token($profesional))->getJson('/api/movil/citas')->assertForbidden();
     }
 
-    public function test_sin_token_responde_401_en_json(): void
+    /**
+     * Los endpoints protegidos, de lectura y de escritura, rechazan con 401 una petición sin
+     * token, aunque no pida JSON, y no guardan nada.
+     */
+    public function test_sin_token_responde_401(): void
     {
-        $this->get('/api/movil/inicio')->assertUnauthorized()->assertJsonPath('message', 'Unauthenticated.');
+        $this->get('/api/movil/inicio')->assertUnauthorized()->assertJsonPath('error', 'token_ausente');
+        $this->postJson('/api/movil/citas', ['tipo_servicio' => 'Salud Mental'])->assertUnauthorized();
+        $this->postJson('/api/movil/reportes', [])->assertUnauthorized();
+        $this->patchJson('/api/movil/perfil', ['name' => 'Otro', 'email' => 'otro@uceva.edu.co'])->assertUnauthorized();
+
+        $this->assertSame('Ana Pérez', $this->estudiante->persona->fresh()->nombre_completo);
     }
 
-    public function test_cerrar_sesion_revoca_el_token(): void
+    public function test_token_alterado_o_ajeno_responde_401(): void
+    {
+        [$cabecera, $contenido, $firma] = explode('.', $this->token());
+        $falso = self::decodificarParte($contenido);
+        $falso['sub'] = $this->crearUsuarioConRol('Persona')->id_usuario;
+        $contenidoFalso = rtrim(strtr(base64_encode(json_encode($falso)), '+/', '-_'), '=');
+
+        $this->withToken("{$cabecera}.{$contenidoFalso}.{$firma}")->getJson('/api/movil/yo')
+            ->assertUnauthorized()->assertJsonPath('error', 'token_invalido');
+        $this->withToken('no-es-un-jwt')->getJson('/api/movil/yo')
+            ->assertUnauthorized()->assertJsonPath('error', 'token_invalido');
+
+        // Firmado con otra clave.
+        $ajeno = JWT::encode([
+            'iss' => 'sigabu', 'sub' => $this->estudiante->id_usuario, 'exp' => now()->addHour()->getTimestamp(), 'jti' => 'x', 'typ' => 'access',
+        ], str_repeat('otra-clave-ajena', 4), 'HS256');
+        $this->withToken($ajeno)->getJson('/api/movil/yo')->assertUnauthorized()->assertJsonPath('error', 'token_invalido');
+    }
+
+    public function test_token_expirado_responde_401(): void
     {
         $token = $this->token();
 
-        $this->withToken($token)->postJson('/api/movil/logout')->assertOk();
-        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->withToken($token)->getJson('/api/movil/yo')->assertOk();
+
+        Carbon::setTestNow(now()->addMinutes(16));
+
+        $this->withToken($token)->getJson('/api/movil/yo')
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'token_expirado')
+            ->assertJsonPath('message', 'Tu sesión expiró. Vuelve a iniciar sesión.');
+    }
+
+    public function test_el_refresh_token_no_sirve_como_token_de_acceso(): void
+    {
+        $this->withToken($this->par()['refresh_token'])->getJson('/api/movil/yo')
+            ->assertUnauthorized()->assertJsonPath('error', 'token_invalido');
+    }
+
+    /**
+     * DADO un access_token vencido,
+     * CUANDO la app pide un par nuevo con el refresh_token,
+     * ENTONCES recibe tokens nuevos y el refresh_token usado ya no vuelve a servir (rotación).
+     */
+    public function test_renovar_con_el_refresh_token(): void
+    {
+        $par = $this->par();
+        Carbon::setTestNow(now()->addMinutes(20));
+
+        $nuevo = $this->postJson('/api/movil/refresh', ['refresh_token' => $par['refresh_token']])
+            ->assertOk()
+            ->assertJsonStructure(['access_token', 'refresh_token', 'usuario']);
+
+        $this->withToken($nuevo->json('access_token'))->getJson('/api/movil/yo')->assertOk();
+
+        $this->postJson('/api/movil/refresh', ['refresh_token' => $par['refresh_token']])
+            ->assertUnauthorized()->assertJsonPath('error', 'token_revocado');
+        // Un access_token (aunque esté vigente) no sirve para renovar.
+        $this->postJson('/api/movil/refresh', ['refresh_token' => $nuevo->json('access_token')])
+            ->assertUnauthorized()->assertJsonPath('error', 'token_invalido');
+    }
+
+    public function test_cerrar_sesion_revoca_el_refresh_token(): void
+    {
+        $par = $this->par();
+
+        $this->withToken($par['access_token'])->postJson('/api/movil/logout', ['refresh_token' => $par['refresh_token']])->assertOk();
+
+        $this->assertNotNull(JwtRefreshToken::sole()->revocado_en);
+        $this->postJson('/api/movil/refresh', ['refresh_token' => $par['refresh_token']])
+            ->assertUnauthorized()->assertJsonPath('error', 'token_revocado');
+    }
+
+    public function test_una_cuenta_desactivada_deja_de_tener_acceso(): void
+    {
+        $token = $this->token();
+        $this->estudiante->forceFill(['estado_activo' => false])->save();
+
+        $this->withToken($token)->getJson('/api/movil/yo')->assertUnauthorized()->assertJsonPath('error', 'usuario_inactivo');
     }
 
     /**

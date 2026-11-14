@@ -49,6 +49,8 @@ file_put_contents($raiz.'/.env.e2e', implode("\n", [
     'SIGABU_S3_KEY=e2e',
     'SIGABU_S3_SECRET=e2e',
     'SIGABU_S3_ENDPOINT=http://e2e.invalid',
+    'JWT_SECRET='.bin2hex(random_bytes(32)),
+    'JWT_TTL_MINUTOS=15',
     '',
 ]));
 
@@ -183,8 +185,8 @@ App\Models\Alimentos\Lote::create([
     'registrado_por' => $almacenUser->id_usuario,
 ]);
 
-// App móvil del estudiante: tabla de tokens de Sanctum y algo que ver en su inicio y sus recursos.
-(require $raiz.'/database/migrations/2026_11_12_000000_tokens_app_movil.php')->up();
+// App móvil del estudiante: tabla de refresh tokens (JWT) y algo que ver en su inicio y sus recursos.
+(require $raiz.'/database/migrations/2026_11_14_000000_jwt_refresh_tokens.php')->up();
 $casoPersona = Caso::where('id_solicitud_origen', $solicitud->id_solicitud)->firstOrFail();
 App\Models\TareaTerapeutica::create([
     'id_caso' => $casoPersona->id_caso,
