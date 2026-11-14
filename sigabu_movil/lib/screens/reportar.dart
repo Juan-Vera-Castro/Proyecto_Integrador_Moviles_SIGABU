@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 
@@ -20,7 +21,7 @@ class PantallaReportar extends StatelessWidget {
         ]),
       ),
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/reportes'),
+        cargar: () => bienestarService.reportes(),
         construir: (context, datos, recargar) => _Formulario(datos: datos, recargar: recargar),
       ),
     );
@@ -81,7 +82,7 @@ class _FormularioState extends State<_Formulario> {
       _error = null;
     });
     try {
-      final respuesta = await api.post('/reportes', {
+      final respuesta = await bienestarService.enviarReporte({
         'tipo_reportante': _quien,
         if (_quien == _tercero) 'afectado_nombre': _afectado.text,
         if (_quien == _tercero) 'afectado_vinculo': _vinculo.text,

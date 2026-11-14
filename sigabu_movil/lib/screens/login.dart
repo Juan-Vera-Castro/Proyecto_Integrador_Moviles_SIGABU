@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/auth_service.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 import 'principal.dart';
 
 class PantallaLogin extends StatefulWidget {
-  const PantallaLogin({super.key, this.mensaje});
+  const PantallaLogin({super.key, this.mensaje, this.tipoMensaje = TipoAviso.alerta});
 
+  /// Por qué se llegó al login: sesión expirada, cierre de sesión...
   final String? mensaje;
+  final TipoAviso tipoMensaje;
 
   @override
   State<PantallaLogin> createState() => _PantallaLoginState();
@@ -21,20 +24,23 @@ class _PantallaLoginState extends State<PantallaLogin> {
   bool _enviando = false;
   ApiException? _error;
 
+  /// Estados: cargando (_enviando), éxito (pasa al panel) y error (credenciales incorrectas,
+  /// servidor sin respuesta, cuenta sin permiso).
   Future<void> _entrar() async {
     FocusScope.of(context).unfocus();
+    if (_correo.text.trim().isEmpty || _contrasena.text.isEmpty) {
+      setState(() => _error = ApiException('Escribe tu correo institucional y tu contraseña.'));
+      return;
+    }
     setState(() {
       _enviando = true;
       _error = null;
     });
     try {
-      final datos = await api.post('/login', {
-        'email': _correo.text.trim(),
-        'password': _contrasena.text,
-        'dispositivo': 'App móvil Flutter',
-      });
-      await api.guardarToken(datos['token'] as String);
+      final usuario = await authService.login(_correo.text, _contrasena.text);
+      _contrasena.clear();
       if (!mounted) return;
+      mostrarMensaje(context, 'Bienvenido, ${usuario.primerNombre}');
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PantallaPrincipal()));
     } on ApiException catch (e) {
       setState(() => _error = e);
@@ -69,7 +75,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
                           const Text('Ingresa con tu correo institucional.', style: TextStyle(color: Colores.gris)),
                           const SizedBox(height: 18),
                           if (widget.mensaje != null && _error == null) ...[
-                            Aviso(widget.mensaje!, tipo: TipoAviso.alerta),
+                            Aviso(widget.mensaje!, tipo: widget.tipoMensaje),
                             const SizedBox(height: 14),
                           ],
                           if (_error != null) ...[

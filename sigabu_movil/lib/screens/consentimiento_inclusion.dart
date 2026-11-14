@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../utils/formato.dart';
 import '../widgets/comunes.dart';
@@ -18,7 +19,7 @@ class PantallaConsentimientoInclusion extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/casos/$idCaso/inclusion/consentimiento/formulario'),
+        cargar: () => consentimientoService.formularioInclusion(idCaso),
         construir: (context, datos, _) {
           if (datos['formato'] == 'general') return PantallaConsentimiento(idCaso: idCaso);
           if (datos['vigente'] == true) return PantallaVerConsentimientoInclusion(idCaso: idCaso, mensaje: datos['mensaje'] as String?);
@@ -91,7 +92,7 @@ class _FormularioState extends State<_Formulario> {
   Future<void> _guardarBorrador() async {
     setState(() => _guardando = true);
     try {
-      final respuesta = await api.put('/casos/${widget.idCaso}/inclusion/borradores/consentimiento', {'datos': _valores});
+      final respuesta = await consentimientoService.guardarBorradorInclusion(widget.idCaso, _valores);
       setState(() => _borrador = respuesta['guardado']?.toString());
       if (mounted) mostrarMensaje(context, 'Borrador guardado a las $_borrador. La firma no se guarda en el borrador.');
     } on ApiException catch (e) {
@@ -124,7 +125,7 @@ class _FormularioState extends State<_Formulario> {
         'id_version': (widget.datos['version'] as Map)['id'],
         'firma': await _firma.exportar(),
       };
-      final respuesta = await api.post('/casos/${widget.idCaso}/inclusion/consentimiento', cuerpo);
+      final respuesta = await consentimientoService.enviarInclusion(widget.idCaso, cuerpo);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => PantallaVerConsentimientoInclusion(idCaso: widget.idCaso, mensaje: respuesta['mensaje']?.toString()),
@@ -320,7 +321,7 @@ class _PantallaVerConsentimientoInclusionState extends State<PantallaVerConsenti
     if (!ok) return;
     setState(() => _revocando = true);
     try {
-      final respuesta = await api.post('/casos/${widget.idCaso}/inclusion/consentimiento/revocar');
+      final respuesta = await consentimientoService.revocarInclusion(widget.idCaso);
       setState(() => _mensaje = respuesta['mensaje']?.toString());
     } on ApiException catch (e) {
       if (mounted) mostrarMensaje(context, e.mensaje, error: true);
@@ -336,7 +337,7 @@ class _PantallaVerConsentimientoInclusionState extends State<PantallaVerConsenti
       appBar: AppBar(title: const Text('Mi consentimiento')),
       body: Cargador<Map<String, dynamic>>(
         key: _cargador,
-        cargar: () => api.get('/casos/${widget.idCaso}/inclusion/consentimiento'),
+        cargar: () => consentimientoService.verInclusion(widget.idCaso),
         construir: (context, datos, recargar) {
           final caso = datos['caso'] as Map<String, dynamic>;
           final aceptacion = datos['aceptacion'] as Map<String, dynamic>?;
@@ -414,7 +415,7 @@ class _PantallaVerConsentimientoInclusionState extends State<PantallaVerConsenti
                   ]),
                   const SizedBox(height: 14),
                   OutlinedButton.icon(
-                    onPressed: () => descargarYAbrir(context, '/casos/${widget.idCaso}/inclusion/consentimiento.pdf', 'Consentimiento-inclusion-${caso['codigo']}.pdf'),
+                    onPressed: () => descargarYAbrir(context, () => consentimientoService.pdfInclusion(widget.idCaso, 'Consentimiento-inclusion-${caso['codigo']}.pdf')),
                     icon: const Icon(Icons.picture_as_pdf_outlined),
                     label: const Text('Descargar PDF'),
                   ),

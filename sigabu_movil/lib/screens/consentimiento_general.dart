@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../utils/formato.dart';
 import '../widgets/comunes.dart';
@@ -19,7 +20,7 @@ class PantallaConsentimiento extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/casos/$idCaso/consentimiento'),
+        cargar: () => consentimientoService.formularioGeneral(idCaso),
         construir: (context, datos, _) {
           if (datos['formato'] == 'inclusion') {
             return PantallaConsentimientoInclusion(idCaso: idCaso);
@@ -137,7 +138,7 @@ class _FormularioState extends State<_Formulario> {
         if (acepta) 'firma': await _firma.exportar(),
         if (acepta && _menor) 'firma_estudiante': await _firmaEstudiante.exportar(),
       };
-      final respuesta = await api.post('/casos/${widget.idCaso}/consentimiento', cuerpo);
+      final respuesta = await consentimientoService.registrarGeneral(widget.idCaso, cuerpo);
       if (!mounted) return;
       mostrarMensaje(context, respuesta['mensaje']?.toString() ?? 'Consentimiento registrado.');
       Navigator.of(context).pop(true);

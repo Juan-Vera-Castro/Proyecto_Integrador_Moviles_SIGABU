@@ -2,24 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
-import 'api/api.dart';
+import 'screens/arranque.dart';
 import 'screens/login.dart';
-import 'screens/principal.dart';
+import 'services/api_client.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es');
-  final conSesion = await api.cargarToken();
-  runApp(SigabuApp(conSesion: conSesion));
+  runApp(const SigabuApp());
 }
 
 final navegador = GlobalKey<NavigatorState>();
 
 class SigabuApp extends StatefulWidget {
-  const SigabuApp({super.key, required this.conSesion});
-
-  final bool conSesion;
+  const SigabuApp({super.key});
 
   @override
   State<SigabuApp> createState() => _SigabuAppState();
@@ -29,10 +26,11 @@ class _SigabuAppState extends State<SigabuApp> {
   @override
   void initState() {
     super.initState();
-    // Si el token vence o se revoca, cualquier pantalla vuelve al login.
-    api.alPerderSesion = () {
+    // Si la API rechaza el token (vencido sin renovación posible, revocado o inválido), desde
+    // cualquier pantalla se vuelve al login con el motivo.
+    api.alPerderSesion = (mensaje) {
       navegador.currentState?.pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const PantallaLogin(mensaje: 'Tu sesión terminó. Vuelve a iniciar sesión.')),
+        MaterialPageRoute(builder: (_) => PantallaLogin(mensaje: mensaje)),
         (_) => false,
       );
     };
@@ -52,7 +50,8 @@ class _SigabuAppState extends State<SigabuApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: widget.conSesion ? PantallaPrincipal() : const PantallaLogin(),
+      // Ninguna pantalla protegida se muestra sin antes verificar la sesión.
+      home: const PantallaArranque(),
     );
   }
 }

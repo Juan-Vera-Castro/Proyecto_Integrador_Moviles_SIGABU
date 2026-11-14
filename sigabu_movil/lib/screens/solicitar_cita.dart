@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 
@@ -20,7 +21,7 @@ class PantallaSolicitarCita extends StatelessWidget {
         ]),
       ),
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/citas/formulario'),
+        cargar: () => citasService.formularioSolicitud(),
         construir: (context, datos, _) => _Formulario(datos),
       ),
     );
@@ -87,7 +88,7 @@ class _FormularioState extends State<_Formulario> {
       _error = null;
     });
     try {
-      final respuesta = await api.post('/citas', {
+      final respuesta = await citasService.solicitar({
         'tipo_servicio': _servicio,
         if (_facultadRegistrada == null) 'id_facultad': _facultad,
         if (_jornadaRegistrada == null) 'jornada': _jornada,

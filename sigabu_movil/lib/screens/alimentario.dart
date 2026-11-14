@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 
@@ -29,7 +30,7 @@ class _PantallaAlimentarioState extends State<PantallaAlimentario> {
       ),
       body: Cargador<Map<String, dynamic>>(
         key: _cargador,
-        cargar: () => api.get('/alimentario'),
+        cargar: () => bienestarService.alimentario(),
         construir: (context, datos, recargar) {
           final abierta = datos['abierta'] as Map<String, dynamic>?;
           final solicitudes = (datos['solicitudes'] as List).cast<Map<String, dynamic>>();
@@ -85,7 +86,7 @@ class _FichaState extends State<_Ficha> {
       _mensaje = null;
     });
     try {
-      final datos = await api.get('/alimentario/consultar-ficha', query: {'codigo': _codigo.text.trim()});
+      final datos = await bienestarService.consultarFicha(_codigo.text.trim());
       setState(() {
         _ficha = datos;
         _mensaje = 'Usuario encontrado en SIGABU. Verificación académica institucional pendiente.';
@@ -220,7 +221,7 @@ class _FormularioSolicitudState extends State<_FormularioSolicitud> {
       _error = null;
     });
     try {
-      final respuesta = await api.post('/alimentario', {
+      final respuesta = await bienestarService.solicitarMercado({
         'situacion': _situacion,
         'estrato': _estrato,
         'personas_a_cargo': int.tryParse(_personas.text),

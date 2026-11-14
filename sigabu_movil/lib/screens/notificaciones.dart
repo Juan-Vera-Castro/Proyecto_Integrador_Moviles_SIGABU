@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../utils/formato.dart';
 import '../widgets/comunes.dart';
@@ -23,7 +24,7 @@ class _PantallaNotificacionesState extends State<PantallaNotificaciones> {
   bool _cargandoMas = false;
 
   Future<Map<String, dynamic>> _cargar() async {
-    final datos = await api.get('/notificaciones');
+    final datos = await cuentaService.avisos();
     _avisos
       ..clear()
       ..addAll((datos['avisos'] as List).cast<Map<String, dynamic>>());
@@ -36,7 +37,7 @@ class _PantallaNotificacionesState extends State<PantallaNotificaciones> {
   Future<void> _mas() async {
     setState(() => _cargandoMas = true);
     try {
-      final datos = await api.get('/notificaciones', query: {'page': '${_pagina + 1}'});
+      final datos = await cuentaService.avisos(pagina: _pagina + 1);
       setState(() {
         _avisos.addAll((datos['avisos'] as List).cast<Map<String, dynamic>>());
         _pagina++;
@@ -50,7 +51,7 @@ class _PantallaNotificacionesState extends State<PantallaNotificaciones> {
 
   Future<void> _abrir(Map<String, dynamic> aviso) async {
     try {
-      final respuesta = await api.post('/notificaciones/${aviso['id']}/leer');
+      final respuesta = await cuentaService.leerAviso(aviso['id'] as String);
       await llavePrincipal.currentState?.abrirRuta(respuesta['url']?.toString() ?? '/');
     } on ApiException catch (e) {
       if (mounted) mostrarMensaje(context, e.mensaje, error: true);
@@ -59,7 +60,7 @@ class _PantallaNotificacionesState extends State<PantallaNotificaciones> {
 
   Future<void> _leerTodas() async {
     try {
-      final respuesta = await api.post('/notificaciones/leer-todas');
+      final respuesta = await cuentaService.leerTodosLosAvisos();
       if (mounted) mostrarMensaje(context, respuesta['mensaje']?.toString() ?? 'Listo.');
       await _cargador.currentState?.recargar();
     } on ApiException catch (e) {

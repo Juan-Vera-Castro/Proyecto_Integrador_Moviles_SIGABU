@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../api/api.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 
@@ -30,7 +30,7 @@ class _PantallaRecursosState extends State<PantallaRecursos> {
         ]),
       ),
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/recursos'),
+        cargar: () => bienestarService.recursos(),
         construir: (context, datos, recargar) {
           final recursos = (datos['recursos'] as List).cast<Map<String, dynamic>>();
           final categorias = (datos['categorias'] as List).cast<String>();
@@ -116,7 +116,7 @@ class _PantallaRecursosState extends State<PantallaRecursos> {
               style: OutlinedButton.styleFrom(foregroundColor: color, side: BorderSide(color: color.withValues(alpha: 0.4))),
               onPressed: () {
                 if (archivo) {
-                  descargarYAbrir(context, '/recursos/${r['id']}/archivo', r['archivo_nombre'] as String? ?? 'recurso');
+                  descargarYAbrir(context, () => bienestarService.descargarRecurso(r['id'] as int, r['archivo_nombre'] as String? ?? 'recurso'));
                 } else if (r['url'] != null) {
                   launchUrl(Uri.parse(r['url'] as String), mode: LaunchMode.externalApplication);
                 }

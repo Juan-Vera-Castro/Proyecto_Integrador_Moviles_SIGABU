@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
 import '../theme.dart';
 
 /// Carga datos de la API con estados de carga, error y "jalar para actualizar".
@@ -256,11 +256,11 @@ Future<bool> confirmar(BuildContext context, String pregunta, {String si = 'Sí,
   return respuesta ?? false;
 }
 
-/// Descarga un archivo de la API y lo abre con la app del teléfono (visor de PDF, etc.).
-Future<void> descargarYAbrir(BuildContext context, String ruta, String nombre) async {
+/// Descarga un archivo con el servicio indicado y lo abre con la app del teléfono (visor de PDF, etc.).
+Future<void> descargarYAbrir(BuildContext context, Future<String> Function() descargar) async {
   mostrarMensaje(context, 'Descargando…');
   try {
-    final archivo = await api.descargar(ruta, nombre);
+    final archivo = await descargar();
     final resultado = await OpenFilex.open(archivo);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();

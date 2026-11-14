@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/auth_service.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 import 'alimentario.dart';
@@ -13,6 +13,7 @@ import 'notificaciones.dart';
 import 'perfil.dart';
 import 'recursos.dart';
 import 'reportar.dart';
+import 'sesion.dart';
 import 'solicitar_cita.dart';
 
 final llavePrincipal = GlobalKey<PantallaPrincipalState>();
@@ -44,16 +45,15 @@ class PantallaPrincipalState extends State<PantallaPrincipal> {
     if (mounted && sinLeer != _avisosSinLeer) setState(() => _avisosSinLeer = sinLeer);
   }
 
+  /// Revoca la sesión en el backend, borra tokens y datos locales y vuelve al login.
   Future<void> cerrarSesion() async {
     if (!await confirmar(context, '¿Quieres cerrar sesión en este teléfono?', si: 'Cerrar sesión')) return;
-    try {
-      await api.post('/logout');
-    } on ApiException {
-      // Aunque falle la red, el token se borra del teléfono.
-    }
-    await api.borrarToken();
+    await authService.logout();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const PantallaLogin()), (_) => false);
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const PantallaLogin(mensaje: 'Cerraste sesión.', tipoMensaje: TipoAviso.exito)),
+      (_) => false,
+    );
   }
 
   /// Abre la pantalla de una ruta de la web (p. ej. la url de un aviso).
@@ -168,6 +168,7 @@ class MenuEstudiante extends StatelessWidget {
             item(Icons.menu_book_outlined, 'Recursos', () => principal.abrir(const PantallaRecursos())),
             item(Icons.notifications_outlined, 'Avisos', () => principal.irA(2)),
             item(Icons.person_outline, 'Mi perfil', () => principal.irA(3)),
+            item(Icons.verified_user_outlined, 'Mi sesión', () => principal.abrir(const PantallaSesion())),
             const Divider(color: Colors.white24),
             item(Icons.logout, 'Cerrar sesión', principal.cerrarSesion, color: Colores.verdeNeon),
           ],

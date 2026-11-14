@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../api/api.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../utils/formato.dart';
 import '../widgets/comunes.dart';
@@ -27,7 +27,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
   final _cargador = GlobalKey<CargadorState<Map<String, dynamic>>>();
 
   Future<Map<String, dynamic>> _cargar() async {
-    final datos = await api.get('/inicio', query: _filtro == 'todas' ? null : {'tareas': _filtro});
+    final datos = await cuentaService.inicio(filtroTareas: _filtro);
     llavePrincipal.currentState?.actualizarAvisos(datos['avisos_sin_leer'] as int? ?? 0);
     return datos;
   }

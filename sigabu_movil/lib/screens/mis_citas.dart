@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../theme.dart';
 import '../utils/formato.dart';
 import '../widgets/comunes.dart';
@@ -38,13 +39,13 @@ class _PantallaMisCitasState extends State<PantallaMisCitas> {
 
   Future<void> _elegir(Map<String, dynamic> propuesta) async {
     if (!await confirmar(context, '¿Aceptas tu cita el ${propuesta['etiqueta']}?', si: 'Aceptar cita')) return;
-    await _accion('p${propuesta['id']}', () => api.post('/propuestas/${propuesta['id']}/elegir'));
+    await _accion('p${propuesta['id']}', () => citasService.elegirHorario(propuesta['id'] as String));
   }
 
   Future<void> _rechazar(Map<String, dynamic> caso, bool unica) async {
     final pregunta = unica ? '¿Rechazas esta solicitud de cita?' : '¿Ninguno de estos horarios te sirve? Se rechazará la solicitud.';
     if (!await confirmar(context, pregunta, si: 'Rechazar', peligro: true)) return;
-    await _accion('r${caso['id']}', () => api.post('/casos/${caso['id']}/propuestas/rechazar'));
+    await _accion('r${caso['id']}', () => citasService.rechazarHorarios(caso['id'] as String));
   }
 
   Future<void> _abrir(Widget pantalla) async {
@@ -64,7 +65,7 @@ class _PantallaMisCitasState extends State<PantallaMisCitas> {
       ),
       body: Cargador<Map<String, dynamic>>(
         key: _cargador,
-        cargar: () => api.get('/citas'),
+        cargar: () => citasService.misCitas(),
         construir: (context, datos, recargar) {
           final casos = (datos['casos'] as List).cast<Map<String, dynamic>>();
           final proximas = (datos['proximas'] as List).cast<Map<String, dynamic>>();
@@ -337,7 +338,7 @@ class _ConsentimientoFirmado extends StatelessWidget {
             if (consentimiento['pdf'] == true) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => descargarYAbrir(context, '/consentimientos/${consentimiento['id_aceptacion']}/documento.pdf', 'Consentimiento-${consentimiento['fecha']}.pdf'),
+                onPressed: () => descargarYAbrir(context, () => consentimientoService.pdfGeneral(consentimiento['id_aceptacion'] as String, 'Consentimiento-${consentimiento['fecha']}.pdf')),
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: const Text('Descargar PDF'),
               ),

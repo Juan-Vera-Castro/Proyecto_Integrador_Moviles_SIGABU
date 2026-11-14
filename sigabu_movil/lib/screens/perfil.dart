@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../api/api.dart';
+import '../services/api_client.dart';
+import '../services/estudiante_services.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../widgets/comunes.dart';
 import 'principal.dart';
+import 'sesion.dart';
 
 /// Perfil (profile/edit.blade.php): datos personales, datos académicos registrados, cambio de
 /// contraseña y cierre de sesión.
@@ -17,7 +19,7 @@ class PantallaPerfil extends StatelessWidget {
       drawer: const MenuEstudiante(),
       appBar: AppBar(title: const Text('Mi perfil')),
       body: Cargador<Map<String, dynamic>>(
-        cargar: () => api.get('/perfil'),
+        cargar: () => cuentaService.perfil(),
         construir: (context, datos, recargar) {
           final usuario = datos['usuario'] as Map<String, dynamic>;
           final academicos = datos['academicos'] as Map<String, dynamic>?;
@@ -52,6 +54,12 @@ class PantallaPerfil extends StatelessWidget {
                 const SizedBox(height: 14),
                 const _CambiarContrasena(),
                 const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PantallaSesion())),
+                  icon: const Icon(Icons.verified_user_outlined),
+                  label: const Text('Ver mi sesión'),
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(foregroundColor: Colores.rojo),
                   onPressed: () => llavePrincipal.currentState?.cerrarSesion(),
@@ -97,7 +105,7 @@ class _DatosPersonalesState extends State<_DatosPersonales> {
       _error = null;
     });
     try {
-      final respuesta = await api.patch('/perfil', {'name': _nombre.text.trim(), 'email': _correo.text.trim()});
+      final respuesta = await cuentaService.actualizarPerfil(nombre: _nombre.text.trim(), correo: _correo.text.trim());
       if (mounted) mostrarMensaje(context, respuesta['mensaje']?.toString() ?? 'Datos actualizados.');
     } on ApiException catch (e) {
       setState(() => _error = e);
@@ -146,11 +154,7 @@ class _CambiarContrasenaState extends State<_CambiarContrasena> {
       _error = null;
     });
     try {
-      final respuesta = await api.put('/perfil/contrasena', {
-        'current_password': _actual.text,
-        'password': _nueva.text,
-        'password_confirmation': _confirmacion.text,
-      });
+      final respuesta = await cuentaService.cambiarContrasena(actual: _actual.text, nueva: _nueva.text, confirmacion: _confirmacion.text);
       _actual.clear();
       _nueva.clear();
       _confirmacion.clear();
