@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Policies\CasoInclusionPolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -32,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
         foreach (['gestionar', 'verConsentimiento', 'diligenciarConsentimiento', 'consultarRecursos', 'reabrir'] as $accion) {
             Gate::define("inclusion.{$accion}", [CasoInclusionPolicy::class, $accion]);
         }
+
+        // Guard "api" de la app móvil: el usuario del JWT que ya validó el middleware AutenticarJwt.
+        Auth::viaRequest('jwt', fn (Request $request) => $request->attributes->get('usuario_jwt'));
 
         // Los avisos guardan "usuario" y no el nombre de la clase: renombrar el modelo no rompe
         // los avisos ya guardados.

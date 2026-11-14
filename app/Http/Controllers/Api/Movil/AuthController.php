@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\Movil;
 use App\Http\Controllers\Controller;
 use App\Models\Persona;
 use App\Models\User;
+use App\Services\Jwt\JwtService;
+use App\Services\Jwt\TokenJwtInvalido;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -14,15 +16,22 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Inicio y cierre de sesión de la app móvil. Mismas reglas que el login web (LoginRequest):
- * correo institucional, cuenta activa, mismo mensaje si el correo o la contraseña fallan y
- * bloqueo tras 5 intentos. Solo entra el rol estudiante; cada inicio crea un token de Sanctum.
+ * Autenticación JWT de la app móvil. Mismas reglas que el login web (LoginRequest): correo
+ * institucional, cuenta activa, el mismo mensaje si el correo o la contraseña fallan y bloqueo
+ * tras 5 intentos. Solo entra el rol estudiante.
+ *
+ * - POST /login    credenciales => access_token + refresh_token
+ * - POST /refresh  refresh_token => par nuevo (el usado queda revocado)
+ * - POST /logout   (protegido) revoca el refresh_token
+ * - GET  /yo       (protegido) usuario autenticado: sirve para verificar la sesión
  */
 class AuthController extends Controller
 {
     private const CREDENCIALES_INVALIDAS = 'El correo o la contraseña no son correctos.';
 
     private const MAX_INTENTOS = 5;
+
+    public function __construct(private readonly JwtService $jwt) {}
 
     public function login(Request $request): JsonResponse
     {
@@ -46,12 +55,12 @@ class AuthController extends Controller
             ]);
         }
 
-        $persona = Persona::where('correo_inst', $datos['email'])->first();
-        $usuario = $persona?->usuario;
+        $usuario = Persona::where('correo_inst', $datos['email'])->first()?->usuario;
 
         if (! $usuario || ! $usuario->estado_activo || ! $this->contrasenaValida($usuario, $datos['password'])) {
             RateLimiter::hit($clave);
 
+            // 422 con el error en "email": credenciales incorrectas (no 401, que es "sin sesión").
             throw ValidationException::withMessages(['email' => self::CREDENCIALES_INVALIDAS]);
         }
 
@@ -61,12 +70,24 @@ class AuthController extends Controller
             return response()->json(['message' => 'La app móvil es solo para estudiantes. Ingresa a SIGABU desde la web con esta cuenta.'], 403);
         }
 
-        $token = $usuario->createToken(Str::limit($datos['dispositivo'] ?? 'App móvil', 100))->plainTextToken;
-
-        return response()->json([
-            'token' => $token,
+        return response()->json($this->jwt->emitirPar($usuario, $datos['dispositivo'] ?? 'App móvil') + [
             'usuario' => self::usuario($usuario),
         ]);
+    }
+
+    public function refresh(Request $request): JsonResponse
+    {
+        try {
+            [$usuario, $par] = $this->jwt->renovar($request->input('refresh_token'));
+        } catch (TokenJwtInvalido $e) {
+            return response()->json(['message' => $e->getMessage(), 'error' => $e->codigo], 401);
+        }
+
+        if ($usuario->role !== 'estudiante') {
+            return response()->json(['message' => 'La app móvil es solo para estudiantes.'], 403);
+        }
+
+        return response()->json($par + ['usuario' => self::usuario($usuario)]);
     }
 
     public function yo(Request $request): JsonResponse
@@ -76,7 +97,7 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $this->jwt->revocar($request->user(), $request->input('refresh_token'));
 
         return response()->json(['mensaje' => 'Cerraste sesión.']);
     }

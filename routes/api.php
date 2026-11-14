@@ -25,16 +25,21 @@ use Illuminate\Support\Facades\Route;
 /*
 | API de la app móvil del estudiante (Flutter): /api/movil/...
 |
-| Se autentica con token de Sanctum (Authorization: Bearer ...). Las consultas usan los
+| Se autentica con JWT (app/Services/Jwt): el login entrega un access_token y un refresh_token,
+| y cada endpoint protegido exige "Authorization: Bearer <access_token>" (middleware jwt): sin
+| token, con token inválido o vencido responde 401. Las consultas usan los
 | controladores de app/Http/Controllers/Api/Movil, que devuelven JSON; las acciones que
 | guardan datos llaman a los mismos controladores de la web, así las reglas de negocio no
 | se duplican, y el middleware json.movil convierte su redirección en JSON.
 */
 
 Route::prefix('movil')->group(function () {
+    // Públicos: iniciar sesión y renovar el access_token con el refresh_token.
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/refresh', [AuthController::class, 'refresh'])->middleware('throttle:30,1');
 
-    Route::middleware(['auth:sanctum', 'estudiante.movil'])->group(function () {
+    // Protegidos: el backend valida el JWT antes de cada uno.
+    Route::middleware(['jwt', 'estudiante.movil'])->group(function () {
         Route::get('/yo', [AuthController::class, 'yo']);
         Route::post('/logout', [AuthController::class, 'logout']);
 

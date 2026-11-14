@@ -330,7 +330,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
 });
 
-// API de lectura con la sesión web (no hay routes/api.php ni Sanctum). Sus errores salen en
+// API de lectura con la sesión web (la app móvil usa routes/api.php, con JWT). Sus errores salen en
 // JSON (bootstrap/app.php) y el rol se valida en el controlador: 403 en lugar de la redirección de CheckRole.
 Route::prefix('api/v1')->middleware(['auth', 'verified'])->group(function () {
     Route::get('/casos/{caso}/evolucion', [EvolucionCasoController::class, 'json'])->whereUuid('caso')->name('api.casos.evolucion');
