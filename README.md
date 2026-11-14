@@ -276,9 +276,30 @@ Audios, firmas, transcripciones e informes solo los ve el profesional a cargo, y
 
 La carpeta [sigabu_movil](sigabu_movil) es la app Android/iOS con todo el panel del estudiante: inicio con próxima cita y tareas, solicitar cita, mis citas (aceptar o rechazar horarios), consentimiento informado con firma táctil (general y de Inclusión, con borrador, PDF y revocación), reporte de Violencias de Género, apoyo alimentario (con el pase QR), recursos, avisos y perfil.
 
-La app habla con Laravel por la API `/api/movil/...` ([routes/api.php](routes/api.php)), con tokens de **Laravel Sanctum**. Solo entra el rol estudiante. Las consultas están en `app/Http/Controllers/Api/Movil`; las acciones que guardan datos llaman a los mismos controladores de la web, así las reglas de negocio no se duplican.
+La app habla con Laravel por la API `/api/movil/...` ([routes/api.php](routes/api.php)). Solo entra el rol estudiante. Las consultas están en `app/Http/Controllers/Api/Movil`; las acciones que guardan datos llaman a los mismos controladores de la web, así las reglas de negocio no se duplican.
 
-1. **Migración.** `2026_11_12_000000_tokens_app_movil` crea `personal_access_tokens` (corre en PostgreSQL y SQLite; en PostgreSQL, con `sigabu_owner`). El token vence a los 7 días (`SIGABU_MOVIL_TOKEN_MINUTOS` en `.env`). La opción 1 (datos ficticios) ya la crea con `php tests/e2e/preparar.php`.
+### Autenticación JWT
+
+| Endpoint | Protegido | Qué hace |
+|---|---|---|
+| `POST /api/movil/login` | No | Valida correo y contraseña. Correcto: `access_token` + `refresh_token` (JWT HS256). Incorrecto: 422 con el mensaje |
+| `POST /api/movil/refresh` | No | Cambia un `refresh_token` vigente por un par nuevo; el usado queda revocado (rotación) |
+| `POST /api/movil/logout` | Sí | Revoca el `refresh_token` |
+| `GET /api/movil/yo` y todos los demás | Sí | Exigen `Authorization: Bearer <access_token>` |
+
+- El middleware `jwt` ([AutenticarJwt](app/Http/Middleware/AutenticarJwt.php)) valida firma, emisor, tipo y vencimiento **antes** de llegar al controlador. Sin token, con token alterado, vencido o de una cuenta inactiva responde **401** con el motivo: `{"message": "...", "error": "token_ausente | token_invalido | token_expirado | token_revocado | usuario_inactivo"}`.
+- El `access_token` dura 15 minutos y no se guarda en el servidor. Del `refresh_token` (7 días) solo se guarda su identificador en `jwt_refresh_tokens`, para poder revocarlo.
+- Configuración en [config/jwt.php](config/jwt.php) y `.env`: `JWT_SECRET` (si está vacía se deriva de `APP_KEY`), `JWT_TTL_MINUTOS`, `JWT_REFRESH_TTL_MINUTOS`. Para ver una expiración en la demostración, pon `JWT_TTL_MINUTOS=1`.
+
+En la app (Flutter):
+
+- **Dio** con un interceptor ([api_client.dart](sigabu_movil/lib/services/api_client.dart)) que agrega el token, verifica antes de cada petición que no haya vencido (si venció lo renueva con el `refresh_token`), repite una vez la petición si la API responde `token_expirado` y, si la sesión ya no sirve, borra los datos locales y vuelve al login con el motivo.
+- Capas: `models/` (Usuario, SesionInfo), `services/` (cliente HTTP, autenticación, almacenamiento de sesión y un servicio por módulo) y `screens/` (las pantallas solo llaman a los servicios).
+- **flutter_secure_storage** guarda `access_token` y `refresh_token`; **shared_preferences** guarda solo nombre, correo y código. La contraseña nunca se guarda.
+- Al abrir la app, una pantalla de arranque verifica la sesión con el backend antes de mostrar algo protegido; si es válida, entra sin pedir la contraseña.
+- **Mi sesión** (menú lateral o Perfil): nombre, correo, estado (sesión activa / sin sesión), indicador del token sin mostrarlo completo, su vencimiento, verificar con el servidor y cerrar sesión.
+
+1. **Migración.** `2026_11_14_000000_jwt_refresh_tokens` crea `jwt_refresh_tokens` (corre en PostgreSQL y SQLite; en PostgreSQL, con `sigabu_owner`). La opción 1 (datos ficticios) ya la crea con `php tests/e2e/preparar.php`.
 
 2. **Correrla en el emulador** (necesitas Flutter y Android Studio con un emulador):
 
